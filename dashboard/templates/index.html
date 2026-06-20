@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI运维监控面板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0a0e14;
+            --card-bg: #12171f;
+            --border: #1e2a36;
+            --accent: #39d9c8;
+            --text: #c8d6e5;
+            --text-dim: #64748b;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --ok: #22c55e;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 24px;
+            min-height: 100vh;
+        }
+
+        .header {
+            text-align: center;
+            padding: 32px;
+            background: linear-gradient(135deg, #0d1b2a 0%, #1b2838 100%);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            margin-bottom: 24px;
+        }
+        .header h1 {
+            font-size: 26px;
+            font-weight: 600;
+            background: linear-gradient(135deg, var(--accent), #4facfe);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header p { color: var(--text-dim); margin-top: 6px; font-size: 14px; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .card h3 {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
+            letter-spacing: 0.5px;
+        }
+
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            font-size: 14px;
+        }
+        .metric-row + .metric-row { border-top: 1px solid rgba(30,42,54,0.5); }
+        .metric-label { color: var(--text-dim); }
+        .metric-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .metric-value.ok { color: var(--ok); }
+        .metric-value.warning { color: var(--warning); }
+        .metric-value.danger { color: var(--danger); }
+
+        .status-badge {
+            display: inline-block;
+            padding: 3px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .status-running { background: rgba(34,197,94,0.15); color: var(--ok); }
+        .status-stopped { background: rgba(239,68,68,0.15); color: var(--danger); }
+
+        canvas { max-height: 240px; }
+
+        .service-card {
+            grid-column: 1 / -1;
+            display: flex;
+            gap: 24px;
+            align-items: center;
+        }
+        .service-card .health-indicator {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            flex-shrink: 0;
+        }
+        .health-indicator.healthy { background: rgba(34,197,94,0.1); border: 3px solid var(--ok); }
+        .health-indicator.unhealthy { background: rgba(239,68,68,0.1); border: 3px solid var(--danger); }
+
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            color: var(--text-dim);
+            font-size: 12px;
+        }
+
+        @media (max-width: 768px) {
+            body { padding: 12px; }
+            .grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🖥️ AI 运维监控平台</h1>
+        <p>实时系统指标 · 服务状态 · 健康监测</p>
+    </div>
+
+    <div class="grid">
+        <!-- CPU 卡片 -->
+        <div class="card">
+            <h3>📊 CPU 使用率</h3>
+            <canvas id="cpuChart"></canvas>
+            <div class="metric-row">
+                <span class="metric-label">当前 CPU</span>
+                <span class="metric-value" id="cpuCurrent">--</span>
+            </div>
+        </div>
+
+        <!-- 内存卡片 -->
+        <div class="card">
+            <h3>🧠 内存使用率</h3>
+            <canvas id="memChart"></canvas>
+            <div class="metric-row"><span class="metric-label">总内存</span><span class="metric-value" id="memTotal">--</span></div>
+            <div class="metric-row"><span class="metric-label">使用率</span><span class="metric-value" id="memCurrent">--</span></div>
+            <div class="metric-row"><span class="metric-label">可用</span><span class="metric-value" id="memAvail">--</span></div>
+        </div>
+
+        <!-- AI 服务进程卡片 -->
+        <div class="card">
+            <h3>🤖 AI 服务进程</h3>
+            <canvas id="rtChart"></canvas>
+            <div class="metric-row"><span class="metric-label">运行状态</span><span id="processStatus">--</span></div>
+            <div class="metric-row"><span class="metric-label">响应时间</span><span class="metric-value" id="processRT">--</span></div>
+            <div class="metric-row"><span class="metric-label">运行模式</span><span class="metric-value" id="processMode">规则引擎</span></div>
+        </div>
+
+        <!-- 磁盘 & 网络卡片 -->
+        <div class="card">
+            <h3>💾 磁盘 & 网络</h3>
+            <div class="metric-row"><span class="metric-label">磁盘总量</span><span class="metric-value" id="diskTotal">--</span></div>
+            <div class="metric-row"><span class="metric-label">磁盘使用</span><span class="metric-value" id="diskUsage">--</span></div>
+            <div class="metric-row"><span class="metric-label">磁盘剩余</span><span class="metric-value" id="diskFree">--</span></div>
+            <div class="metric-row" style="margin-top:12px; color:var(--accent)"><span class="metric-label">📤 网络发送</span><span class="metric-value" id="netSent">--</span></div>
+            <div class="metric-row"><span class="metric-label">📥 网络接收</span><span class="metric-value" id="netRecv">--</span></div>
+        </div>
+
+        <!-- 服务健康总览 -->
+        <div class="card service-card">
+            <div class="health-indicator healthy" id="healthIcon">✅</div>
+            <div style="flex:1">
+                <h3 style="border:none;margin-bottom:8px">🏥 服务健康总览</h3>
+                <div class="metric-row"><span class="metric-label">AI 服务</span><span id="serviceHealth">--</span></div>
+                <div class="metric-row"><span class="metric-label">响应时间</span><span class="metric-value" id="serviceRT">--</span></div>
+                <div class="metric-row"><span class="metric-label">数据更新时间</span><span class="metric-value" id="updateTime">--</span></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">刷新间隔: 3秒 | AI 运维平台 v2.0</div>
+
+    <script>
+        const MAX_POINTS = 30;
+
+        function createLineChart(id, label, color) {
+            return new Chart(document.getElementById(id), {
+                type: 'line',
+                data: { labels: [], datasets: [{ label, data: [], borderColor: color, backgroundColor: color + '20', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2 }] },
+                options: {
+                    responsive: true,
+                    animation: { duration: 300 },
+                    scales: {
+                        y: { min: 0, max: 100, ticks: { color: '#64748b' }, grid: { color: '#1e2a36' } },
+                        x: { ticks: { color: '#64748b', maxTicksLimit: 6, autoSkip: true } }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
+
+        const cpuChart = createLineChart('cpuChart', 'CPU %', '#39d9c8');
+        const memChart = createLineChart('memChart', 'Mem %', '#f59e0b');
+        const rtChart = new Chart(document.getElementById('rtChart'), {
+            type: 'line',
+            data: { labels: [], datasets: [{ label: 'ms', data: [], borderColor: '#4facfe', backgroundColor: '#4facfe20', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2 }] },
+            options: {
+                responsive: true, animation: { duration: 300 },
+                scales: {
+                    y: { min: 0, ticks: { color: '#64748b' }, grid: { color: '#1e2a36' } },
+                    x: { ticks: { color: '#64748b', maxTicksLimit: 6, autoSkip: true } }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        function pushData(chart, value) {
+            const now = new Date().toLocaleTimeString();
+            if (chart.data.labels.length >= MAX_POINTS) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+            }
+            chart.data.labels.push(now);
+            chart.data.datasets[0].data.push(value);
+            chart.update();
+        }
+
+        function setValue(id, text, cls) {
+            const el = document.getElementById(id);
+            el.textContent = text;
+            if (cls) { el.className = 'metric-value ' + cls; }
+        }
+
+        async function fetchMetrics() {
+            try {
+                const res = await fetch('/api/metrics');
+                const data = await res.json();
+
+                const s = data.system || {};
+                const c = data.container || {};
+                const svc = data.service || {};
+
+                // CPU
+                setValue('cpuCurrent', (s.cpu_percent ?? '--') + '%', s.cpu_percent > 85 ? 'danger' : s.cpu_percent > 60 ? 'warning' : 'ok');
+                pushData(cpuChart, s.cpu_percent ?? 0);
+
+                // 内存
+                setValue('memTotal', (s.mem_total_gb ?? '--') + ' GB');
+                setValue('memCurrent', (s.mem_used_percent ?? '--') + '%', s.mem_used_percent > 85 ? 'danger' : s.mem_used_percent > 60 ? 'warning' : 'ok');
+                setValue('memAvail', (s.mem_available_gb ?? '--') + ' GB');
+                pushData(memChart, s.mem_used_percent ?? 0);
+
+                // 磁盘
+                setValue('diskTotal', (s.disk_total_gb ?? '--') + ' GB');
+                setValue('diskUsage', (s.disk_used_percent ?? '--') + '%', s.disk_used_percent > 85 ? 'danger' : s.disk_used_percent > 60 ? 'warning' : 'ok');
+                setValue('diskFree', (s.disk_free_gb ?? '--') + ' GB');
+
+                // 网络
+                setValue('netSent', (s.net_sent_mb ?? '--') + ' MB');
+                setValue('netRecv', (s.net_recv_mb ?? '--') + ' MB');
+
+                // AI 服务进程
+                const procEl = document.getElementById('processStatus');
+                const isHealthy = svc.healthy;
+                procEl.innerHTML = isHealthy
+                    ? '<span class="status-badge status-running">● 运行中</span>'
+                    : '<span class="status-badge status-stopped">● 异常</span>';
+                setValue('processRT', (svc.response_time_ms ?? '--') + ' ms');
+                pushData(rtChart, svc.response_time_ms ?? 0);
+
+                // 服务健康
+                const healthEl = document.getElementById('serviceHealth');
+                const healthIcon = document.getElementById('healthIcon');
+                if (svc.healthy) {
+                    healthEl.innerHTML = '<span class="status-badge status-running">● 正常</span>';
+                    healthIcon.className = 'health-indicator healthy';
+                    healthIcon.textContent = '✅';
+                } else {
+                    healthEl.innerHTML = '<span class="status-badge status-stopped">● 异常</span>';
+                    healthIcon.className = 'health-indicator unhealthy';
+                    healthIcon.textContent = '❌';
+                }
+                setValue('serviceRT', (svc.response_time_ms ?? '--') + ' ms');
+
+                // 时间
+                setValue('updateTime', data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : '--');
+            } catch (e) {
+                console.error('获取指标失败:', e);
+                document.getElementById('updateTime').textContent = '连接失败...';
+            }
+        }
+
+        fetchMetrics();
+        setInterval(fetchMetrics, 3000);
+    </script>
+</body>
+</html>

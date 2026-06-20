@@ -1,0 +1,36 @@
+# 环境变量
+.env
+
+# 日志
+logs/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# 日报输出
+reports/*.txt
+reports/*.pdf
+!reports/.gitkeep
+
+# Docker
+docker-compose.override.yml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 证书 (自动生成)
+proxy/certs/*.crt
+proxy/certs/*.key
+proxy/certs/*.pem
